@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Background terminal",
-    "description": "Agents can reuse interactive shells across turns, wait for output and receive notifications. Open Background tasks in the session header to filter by member or status, read logs, interrupt commands or close shells."
+    "description": "Agents can reuse interactive shells across turns, wait for output and receive notifications. Hover over Background tasks in the session header to view team tasks, read logs, interrupt commands or close shells."
   }
 }
