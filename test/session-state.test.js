@@ -612,7 +612,8 @@ test('S6 工具签名：background_terminal_state 已注册，sessionId 可选�
   const definition = h.tools.get('background_terminal_state')
   assert.ok(definition, 'background_terminal_state 必须注册')
   assert.deepEqual(definition.parameters.required, undefined, 'sessionId 必须可选')
-  assert.deepEqual(Object.keys(definition.parameters.properties), ['sessionId'])
+  assert.deepEqual(Object.keys(definition.parameters.properties).sort(), ['history', 'sessionId'])
+  assert.equal(definition.parameters.properties.history.type, 'integer')
   assert.equal(definition.parameters.properties.sandbox_permissions, undefined)
   assert.equal(definition.parameters.properties.justification, undefined)
 })
@@ -882,27 +883,32 @@ test('S15 commandGeneration：只在一处递增，且签发路径回显代次',
 })
 
 test('S16 续签准入：sessionId 可用，但帧未闭合时必须显式 reset', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const execTool = mountPlugin().tools.get('background_terminal_exec')
+  const h = mountPlugin()
+  const execTool = h.tools.get('background_terminal_exec')
   assert.equal(execTool.parameters.properties.sessionId?.type, 'string', '续签必须是真实可走的路径')
   assert.equal(execTool.parameters.properties.reset?.type, 'boolean', 'reset 必须可被模型声明')
   assert.deepEqual(execTool.parameters.required, ['command'], '仍只需 command；sessionId 是可选形态')
 
-  const source = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8')
-  const code = source
-    .split('\n')
-    .filter((line) => {
-      const trimmed = line.trim()
-      return !trimmed.startsWith('//') && !trimmed.startsWith('*') && !trimmed.startsWith('/*')
-    })
-    .join('\n')
-
-  const enqueue = code.match(/\benqueueCommand\s*\(/g) ?? []
-  assert.equal(enqueue.length, 3, '一处定义 + 两条签发路径（新建会话的首条命令 / 续签）')
-
-  // 放弃一条没闭合的帧只能发生在**显式 reset** 分支里：否则调用方会以为
-  // 自己拿到了上一条命令的退出码，而实际上那条帧永远不会闭合。
-  assert.match(code, /stranded && args\?\.reset !== true/, '帧还开着且没有 reset 时必须拒绝')
-  assert.match(code, /still has an open command frame/, '拒绝信息必须说清发生了什么')
+  const owner = h.agentFor()
+  const { sessionId } = await h.call('background_terminal_exec', { command: 'echo first' }, owner)
+  const pty = h.pty()
+  try {
+    pty.emit(`${READY_BEACON}\r\n`)
+    assert.ok(await until(() => pty.writeCalls().some(text => text.includes('echo first'))))
+    const before = pty.writeCalls().length
+    const next = { sessionId, command: 'echo second' }
+    await assert.rejects(h.call('background_terminal_exec', next, owner), /still has an open command frame/)
+    assert.equal(pty.writeCalls().length, before)
+    const result = await h.call('background_terminal_exec', { ...next, reset: true }, owner)
+    assert.equal(result.sessionId, sessionId)
+    assert.equal(result.commandGeneration, 2)
+    assert.equal(pty.writeCalls().length, before + 1)
+    assert.match(pty.writeCalls().at(-1), /echo second/)
+    const state = await h.call('background_terminal_state', { sessionId, history: 2 }, owner)
+    assert.deepEqual(state.history.map(item => item.status), ['reset', 'running'])
+  } finally {
+    pty.exit()
+    h.runtime.shutdown()
+  }
 })
 
