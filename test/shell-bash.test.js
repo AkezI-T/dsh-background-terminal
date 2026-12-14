@@ -13,6 +13,7 @@ import { test } from 'node:test'
 import { MARKER_PREFIX } from '../lib/contract.mjs'
 import {
   READY_BEACON,
+  createFrameScanner,
   detectReadiness,
   extractFrame,
   resolveShellArgv,
@@ -80,6 +81,41 @@ test('SH8b pwsh 与 bash 的 wrapper 是两套语法，不共用', () => {
   // 两者都带同一 nonce 的 start/end
   assert.ok(bash.start.endsWith('_S__') && bash.end.endsWith('_E__'))
   assert.ok(pwsh.start.endsWith('_S__') && pwsh.end.endsWith('_E__'))
+})
+
+test('pwsh 每帧重置原生退出码，在正文后立即保存 $?，正文沿用当前作用域', () => {
+  const command = '$x = 42; Set-Location .; Write-Error boom'
+  const frame = wrapCommand(command, 'pwsh')
+  assert.ok(frame.text.includes(`$LASTEXITCODE = $null; ${command}; $__dshCommandOk = $?;`))
+  assert.match(frame.text, /if \(\$__dshCommandOk\).*cmdlet:ok.*elseif \(\$LASTEXITCODE\).*"\$LASTEXITCODE".*cmdlet:fail/)
+  assert.doesNotMatch(frame.text, /[\r\n]|^2>\$null/)
+})
+
+test('流式帧：任一分块位置都等完整行尾，带符号数字与 cmdlet 状态均只结算一次', () => {
+  const m = wrapCommand('echo hi', 'pwsh')
+  for (const [status, exitCode] of [['130', 130], ['-1073741510', -1073741510], ['cmdlet:fail', 1], ['cmdlet:ok', 0]]) {
+    const raw = `${m.start}\r\nno newline${m.end}${status}\r\n`
+    for (let cut = 0; cut < raw.length; cut++) {
+      const scan = createFrameScanner(m)
+      assert.equal(scan.push(raw.slice(0, cut)), undefined)
+      assert.deepEqual(scan.push(raw.slice(cut)), { exitCode })
+      assert.equal(scan.push(raw), undefined)
+    }
+  }
+})
+
+test('流式帧：回显可提供 start，回显里的 end、非法状态与其他代次均不能结算', () => {
+  for (const dialect of ['bash', 'pwsh']) {
+    const old = wrapCommand('echo old', dialect)
+    const m = wrapCommand('echo hi', dialect)
+    const scan = createFrameScanner(m)
+    assert.equal(scan.push(`${old.start}\n${m.end}9\n`), undefined)
+    for (const char of `${m.text}\r\n`) assert.equal(scan.push(char), undefined)
+    assert.equal(scan.push(`${old.end}5\n${m.end}1x\n${m.end}cmdlet:ok?\n`), undefined)
+    assert.equal(scan.push('x'.repeat(1024 * 1024) + m.end.slice(0, 4)), undefined)
+    assert.equal(scan.push(m.end.slice(4) + '2'), undefined)
+    assert.deepEqual(scan.push('55\n$ '), { exitCode: 255 })
+  }
 })
 
 test('SH8c pwsh 退出码：原生命令取 $LASTEXITCODE，cmdlet 退回 $? 的布尔', () => {
@@ -212,6 +248,7 @@ test('SH4 命令输出伪造 end+退出码 不能提前结束 framing', () => {
   // 先证明 fixture 里确实埋着这个陷阱：任何"首次出现 end 后跟数字"的解析都会拿到伪造的 999。
   assert.equal(new RegExp(`${frame.end}(\\d+)`).exec(buffer)?.[1], '999')
 
+  assert.deepEqual(createFrameScanner(frame).push(buffer), { exitCode: 0 })
   const got = extractFrame(buffer, frame)
   assert.ok(got !== undefined)
   assert.equal(got.exitCode, 0)

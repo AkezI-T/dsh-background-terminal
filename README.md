@@ -6,6 +6,21 @@
 
 > **权限边界**：默认 `node-pty` 后端直接派生 shell，具有宿主进程可用的文件与网络权限，不受 DSH 文件沙箱隔离。会话的 `workspace-write` 模式和工作目录检查不能限制后续命令的文件影响。实际隔离等级从 `background_terminal_state.enforcement` 查看；受限操作应使用具备相应隔离的工具。
 
+## V2.0.0 后台任务
+
+在支持面板的 DSH 会话标题栏打开「后台任务」。主会话展示当前在线团队的终端，子会话展示自身终端；按成员、状态筛选，展开命令历史与最近 100 行只读日志。日志可手动刷新，查看时不移动 Agent 的读取游标。中断针对当前前台程序，关闭会结束整个终端，操作前请核对成员和任务。
+
+```js
+background_terminal_exec({ command: 'npm run dev', label: '前端开发', waitFor: 'Local:', watch: ['Build failed'], notifyOnExit: true })
+background_terminal_state({ sessionId, history: 5 })
+background_terminal_read({ sessionId, generation: 1, tailLines: 100, contains: ['error', 'failed'], contextLines: 2 })
+```
+
+- `waitFor` 在清洗后的输出中匹配区分大小写的字面量；命中后可提前返回 `wakeReason: output-match`。`waitMatched` 只表示日志命中，需另查命令退出状态或服务健康。`waitMs` 到期后命令继续执行。
+- `watch` 每代最多 8 项，每项和 `waitFor` 最多 256 个 UTF-16 码元。每个不同字面量首次命中后，按原数组下标向所属 Agent 发送一次通知，与 `notifyOnExit` 共享每终端 8 次预算。状态中的 `matchedWatches` 与 `noticesRemaining` 分别记录命中和剩余预算。
+- `history` 可选 1–20 条，按时间从旧到新。仅在内存保留元数据，输出按发送到收到结束标记期间的清洗后字节归属；同一终端的并发输出可能混合。`reset` 表示放弃旧帧，`unknown` 表示无法确定结果。`natural` 表示收到结束帧，无法判定结束发起者。
+- `generation`、`tailLines` 或 `contains` 开启即时只读快照（不与 `peekTail` 混用）。在保留区间内先取末尾 1–10000 行，再区分大小写匹配任一字面量（1–16 项，每项最多 256 个 UTF-16 码元），保留最近 `maxMatches` 个命中（默认 100，上限 1000）和前后 `contextLines` 行（0–20）。检查 `lossy`、`gapBefore`、`truncated` 和 `omitted*` 判断缺失与省略。
+
 ## 安装
 
 在 DSH 的插件管理中添加仓库地址：
@@ -105,11 +120,11 @@ background_terminal_state({ sessionId })               // 查看清理结果
 
 | 工具 | 用途 | 主要参数 |
 |---|---|---|
-| `background_terminal_exec` | 新建 shell，或在已有 shell 中执行下一条命令 | `command`、`sessionId`、`reset`、`cwd`、`label`、`waitMs`、`readCount`、`notifyOnExit`、`shellPath` |
-| `background_terminal_read` | 增量读取、等待新输出、只读查看尾部 | `sessionId`、`maxOutputChars`、`waitMs`、`peekTail` |
+| `background_terminal_exec` | 新建 shell，或在已有 shell 中执行下一条命令 | `command`、`sessionId`、`reset`、`cwd`、`label`、`waitMs`、`readCount`、`waitFor`、`watch`、`notifyOnExit`、`shellPath` |
+| `background_terminal_read` | 增量读取、等待新输出、只读查看尾部 | `sessionId`、`maxOutputChars`、`waitMs`、`peekTail`、`generation`、`tailLines`、`contains`、`contextLines`、`maxMatches` |
 | `background_terminal_write` | 向当前前台程序写输入 | `sessionId`、`data`、`newline` |
 | `background_terminal_signal` | 中断前台任务或关闭会话 | `sessionId`、`signal`、`close`、`reason` |
-| `background_terminal_state` | 查询当前 Agent 的会话快照 | `sessionId`；省略时列出活动与保留期会话 |
+| `background_terminal_state` | 查询当前 Agent 的会话快照 | `sessionId`、`history`；省略 ID 时列出活动与保留期会话 |
 
 `background_terminal_exec.waitMs` 默认 10000 ms、最大 30000 ms；启动阶段另有等待预算。`readCount` 默认 1、最大 20。`background_terminal_read.waitMs` 默认 0，最大 30000 ms。完整参数以宿主展示的工具 Schema 为准。
 

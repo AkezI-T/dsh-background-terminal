@@ -1,7 +1,7 @@
 {
   "name": "dsh-background-terminal",
-  "version": "1.2.0",
-  "description": "DSH 后台终端：给 agent 一个跨工具调用、跨模型回合续用的持久交互 shell（Codex 语义）。",
+  "version": "2.0.0",
+  "description": "DSH 后台终端：持久命令执行、条件通知、日志筛选与团队任务管理。",
   "icon": "assets/icon.svg",
   "type": "module",
   "main": "lib/index.js",
@@ -9,10 +9,12 @@
     ".": "./lib/index.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
-    "./assets/*": "./assets/*"
+    "./assets/*": "./assets/*",
+    "./client": "./client.js"
   },
   "files": [
     "lib",
+    "client.js",
     "assets",
     "locale",
     "skills",
@@ -26,6 +28,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   },
   "scripts": {

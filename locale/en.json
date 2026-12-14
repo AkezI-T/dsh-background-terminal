@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Background terminal",
-    "description": "Gives the agent a persistent interactive shell it can keep using across tool calls and model turns: incremental reads, stdin writes, interrupts, bounded waits, and an on-demand wake when a command finishes."
+    "description": "Agents can reuse interactive shells across turns, wait for output and receive notifications. Open Background tasks in the session header to filter by member or status, read logs, interrupt commands or close shells."
   }
 }

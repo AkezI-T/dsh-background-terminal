@@ -67,11 +67,17 @@ npm run dev  # 替换为项目实际的启动或构建命令
 
 清除变量后重新启动受影响的进程，使新进程继承更新后的环境。
 
+## 条件和日志快照
+
+- `exec` 返回 `enforcement`。`waitFor` 等待清洗后输出中的区分大小写字面量；`wakeReason: output-match` 表示提前返回。`waitMatched` 是日志证据，另查退出码或经授权检查服务。
+- `watch` 为本代次设置最多 8 个字面量，同项只按首次下标通知一次，与 `notifyOnExit` 共用每终端 8 次预算。用 `state` 的 `matchedWatches` 和 `noticesRemaining` 判断已命中条件与通知余量。
+- `background_terminal_state({ sessionId, history: 5 })` 查看最近命令（最多 20 条）。`background_terminal_read({ sessionId, generation: 1, tailLines: 100, contains: ["error"], contextLines: 2 })` 只读查看指定代次保留的日志。筛选参数可分开使用，快照不推进游标、不与 `peekTail` 混用；检查 `lossy`、`gapBefore`、`truncated` 和 `omitted*`。
+
 ## 读取与判读
 
 | 字段 | 使用方式 |
 |---|---|
-| `commandSettled / waitExpired` | `true/false`：命令结束；`false/true`：等待到期；`false/false`：启动未就绪或失败 |
+| `commandSettled / waitExpired` | `true/false`：命令结束；`false/true`：等待到期；`false/false`：查看 `status` 和 `wakeReason`，可能是启动未就绪、启动失败、日志命中、帧重置或输出流结束 |
 | `commandRunning` | 先确认 `commandStateTrustworthy: true` 再用于判断 |
 | `commandGeneration` | 对应同一会话中的最新命令代次 |
 | `truncated` | 本次读取达到预算，继续读剩余内容 |
